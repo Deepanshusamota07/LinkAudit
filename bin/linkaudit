@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+home=$(dirname "$(dirname "$(realpath -- "$0")")")
+source "$home/lib/options.sh"
+parse "$@"
+engine=$home/build/engine
+[[ -x $engine ]] || fail 1 'Build first with make'
+source "$home/lib/actions.sh"
+if ((dry)); then
+    printf 'Plan: %q ' "$action"
+    printf '%q ' "${args[@]}"
+    printf '(limit %s, output %q)\n' "$limit" "${output:-stdout}"
+    exit 0
+fi
+
+# Keep machine-readable reports free of terminal control sequences.
+if [[ -n $output ]]; then
+    dir=$(dirname -- "$output")
+    exec 9<"$dir"
+    flock -n 9 || fail 75 'Output directory busy'
+    [[ ! -e $output && ! -L $output ]] || fail 1 'Report already exists'
+    tmp=$(mktemp -- "$dir/.report.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    rc=0
+    run 9<&- >"$tmp" || rc=$?
+    ((rc == 0 || rc == 3)) || exit "$rc"
+    ln -T -- "$tmp" "$output"
+    exit "$rc"
+elif ((quiet)); then
+    run >/dev/null
+elif [[ $color == always || ( $color == auto && -t 1 && -z ${NO_COLOR-} ) ]]; then
+    run | awk '{printf "\033[36m%s\033[0m\n",$0}'
+else
+    run
+fi
