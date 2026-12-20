@@ -1,0 +1,48 @@
+.TH LINKAUDIT 1
+.SH NAME
+linkaudit \- inventory symbolic links and flag invalid targets
+.SH SYNOPSIS
+.B linkaudit [options] list|broken|check DIR
+.SH DESCRIPTION
+List shows all links.
+Broken shows missing targets and resolution loops or depth errors.
+Check returns 3 when the combined count exceeds the limit.
+Physical traversal never descends through symlinks.
+Target checks can resolve outside the tree.
+Permission failures stop the scan.
+Nonprintable path bytes and backslashes appear as hex escapes.
+.SH OPTIONS
+.TP
+.B \-\-config FILE
+Read literal limit and color settings from FILE. Must come first.
+.TP
+.B \-\-limit N
+Decimal integer from 0 to 999999999 without leading zeros. Default 0.
+.TP
+.B \-\-output NEWFILE
+Publish a plain report without overwriting. Requires hard links.
+.TP
+.B \-\-quiet
+Discard standard reports unless an output path was given.
+.TP
+.B \-\-color auto|always|never
+Auto uses color on a terminal unless NO_COLOR is nonempty.
+.TP
+.B \-\-plain
+Disable color.
+.TP
+.B \-\-dry\-run
+Print a plan without starting the engine.
+.TP
+.B \-\-help
+Print usage.
+.SH FILES
+$XDG_CONFIG_HOME/linkaudit/config defaults under ~/.config.
+Use one key=value per line. Start comments with #.
+.SH EXAMPLE
+.nf
+bin/linkaudit list .
+.fi
+.SH EXIT STATUS
+0 success, 1 operational failure, 2 invalid input arguments, 3 policy
+violation, 75 report directory locked.
