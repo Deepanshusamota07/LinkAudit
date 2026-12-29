@@ -3,87 +3,8 @@ set -euo pipefail
 umask 077
 export LC_ALL=C
 
-# Native implementation. Keep the quoted delimiter so Bash leaves C intact.
-native_source() {
-    cat <<'END_NATIVE_C'
-#define _XOPEN_SOURCE 700
-#include <ftw.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <errno.h>
-
-static size_t links, broken, loops;
-static const char *mode;
-
-static int visit(const char *path, const struct stat *info, int type, struct FTW *pos)
-{
-    (void)info;
-    (void)pos;
-    if (type == FTW_DNR || type == FTW_NS) {
-        fprintf(stderr, "Cannot examine %s\n", path);
-        return 1;
-    }
-    if (type != FTW_SL) return 0;
-    links++;
-    struct stat target;
-    const char *state = "valid";
-    if (stat(path, &target)) {
-        switch (errno) {
-        case ELOOP: loops++; state = "loop-or-depth"; break;
-        case ENOENT: case ENOTDIR: broken++; state = "missing"; break;
-        default: perror(path); return 1;
-        }
-    }
-    if (!strcmp(mode,"list") || (!strcmp(mode,"broken") && strcmp(state,"valid"))) {
-        printf("%s\t", state);
-        for (const unsigned char *p = (const unsigned char *)path; *p; ++p) {
-            if (*p < 32 || *p >= 127 || *p == '\\') printf("\\x%02x", *p);
-            else putchar(*p);
-        }
-        putchar('\n');
-    }
-    return 0;
-}
-
-int main(int argc, char **argv)
-{
-    if (argc != 4) return 2;
-    mode = argv[1];
-    if (nftw(argv[3], visit, 32, FTW_PHYS)) return 1;
-    printf("links=%zu missing=%zu loop_or_depth=%zu\n", links, broken, loops);
-    if (fflush(stdout) || ferror(stdout)) return 1;
-    return !strcmp(mode,"check") && broken+loops > strtoul(argv[2],NULL,10) ? 3 : 0;
-}
-END_NATIVE_C
-}
-
-# Compile once per source revision. Publish atomically for concurrent runs.
-prepare_engine() {
-    local cache digest
-    cache="${XDG_CACHE_HOME:-$HOME/.cache}/linkaudit"
-    digest=$(native_source | sha256sum)
-    engine="$cache/${digest%% *}"
-    mkdir -p -- "$cache"
-    if [[ ! -O $cache || -L $cache || $(stat -c %a -- "$cache") != 700 ]]; then
-        printf 'Expected a private cache directory (0700) at %s\n' "$cache" >&2
-        return 1
-    fi
-    if [[ ! -x $engine ]]; then
-        (
-            stage=$(mktemp -d -- "$cache/.compile.XXXXXXXX")
-            trap 'rm -rf -- "$stage"' EXIT
-            native_source | "${CC:-cc}" -std=c11 -O2 -Wall -Wextra -Wpedantic -x c - -o "$stage/program"
-            mv -fT -- "$stage/program" "$engine"
-        )
-    fi
-}
-
-if [[ ${1-} == --build ]]; then
-    prepare_engine
-    exit 0
-fi
-
+# Older checkouts used --build to prepare a binary. Bash runs directly.
+if [[ ${1-} == --build ]]; then exit 0; fi
 
 # --- Options ---
 fail() { printf '%s\n' "$2" >&2; exit "$1"; }
@@ -152,8 +73,48 @@ esac
 ((${#args[@]} == 1)) || fail 2 'Expected one DIR'
 input=${args[0]}
 [[ -d $input && ! -L $input ]] || fail 1 'Expected a directory'
+# Escape control bytes, keeping spaces and ordinary punctuation readable.
+show_path() {
+    local text=$1 byte i
+    for ((i=0; i<${#text}; i++)); do
+        byte=${text:i:1}
+        if [[ $byte == [[:print:]] && $byte != '\' ]]; then
+            printf '%s' "$byte"
+        else
+            printf '\\x%02x' "'$byte"
+        fi
+    done
+    printf '\n'
+}
+
 run() {
-    "$engine" "$action" "$limit" "${args[@]}"
+    local dir=$input prefix= path state error links=0 broken=0 loops=0
+    if [[ $dir != /* && $dir != ./* ]]; then prefix=./; fi
+    find -P "$prefix$dir" -type l -print0 | (
+        while IFS= read -r -d '' path; do
+            links=$((links+1))
+            state=valid
+            if ! error=$(stat -L -- "$path" 2>&1 >/dev/null); then
+                case $error in
+                    *'Too many levels of symbolic links')
+                        state=loop-or-depth; loops=$((loops+1)) ;;
+                    *'No such file or directory'|*'Not a directory')
+                        state=missing; broken=$((broken+1)) ;;
+                    *) printf '%s\n' "$error" >&2; exit 1 ;;
+                esac
+            fi
+            if [[ $action == list || ( $action == broken && $state != valid ) ]]; then
+                printf '%s\t' "$state"
+                show_path "${path#"$prefix"}"
+            fi
+        done
+        printf 'links=%d missing=%d loop_or_depth=%d\n' "$links" "$broken" "$loops"
+        if [[ $action == check ]] && ((broken+loops > limit)); then exit 3; fi
+    ) || {
+        local -a status=("${PIPESTATUS[@]}")
+        ((status[0] == 0)) || return 1
+        return "${status[1]}"
+    }
 }
 
 if ((dry)); then
@@ -162,8 +123,6 @@ if ((dry)); then
     printf '(limit %s, output %q)\n' "$limit" "${output:-stdout}"
     exit 0
 fi
-
-prepare_engine
 
 # Keep machine-readable reports free of terminal control sequences.
 if [[ -n $output ]]; then

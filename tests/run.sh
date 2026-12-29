@@ -58,4 +58,9 @@ expect 0 --output report "${sample[@]}"
 cp report original
 expect 1 --output report "${sample[@]}"
 cmp original report
+mkdir stub
+printf '%s\n' '#!/bin/bash' 'printf "data/gone\\0"' 'exit 1' >stub/find
+chmod +x stub/find
+PATH="$PWD/stub:$PATH" expect 1 --output incomplete check data
+[[ ! -e incomplete ]]
 echo "PASS $checks exit checks plus content assertions"
