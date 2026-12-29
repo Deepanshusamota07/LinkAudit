@@ -1,8 +1,8 @@
 # Progress
 
 - **phase** complete
-- **completed** setup, implementation, tests, documentation, push, single-file conversion
+- **completed** setup, implementation, tests, documentation, push, single-file conversion, Bash conversion
 - **pending** none
-- **last verified commit** 1d7fd1789fe4e67dc2b343e813b1ee664c6d092d
-- **tests** CLI suite passed via standalone script and compatibility symlink
+- **last verified commit** b4dd704364f965eb8016fe659296f817ed05559e
+- **tests** Expanded suite passed in checkout and standalone with compiler commands blocked
 - **blockers** none
