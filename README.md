@@ -2,6 +2,16 @@
 
 Inventory symbolic links and flag invalid targets.
 
+## Single-file usage
+
+The executable and all application logic live in [`linkaudit.sh`](linkaudit.sh).
+Copy just that file to a Linux machine and run `bash linkaudit.sh --help`.
+The original `bin/linkaudit` command is a symlink to the same script.
+
+Bash compiles the embedded C11 code on demand with `cc` and reuses it
+under `${XDG_CACHE_HOME:-$HOME/.cache}/linkaudit/`. Use a private, executable
+cache directory. Make is optional for normal use.
+
 ## Quick start
 
 Linux with Bash 4.4+, Make, a C11 compiler, GNU coreutils, awk and
@@ -11,7 +21,7 @@ util-linux (flock). Run from the checkout as an ordinary user.
 make
 make test
 bin/linkaudit list .
-bin/linkaudit --limit 0 check src
+bin/linkaudit --limit 0 check bin
 ```
 
 ## How it works
@@ -26,9 +36,8 @@ Target checks can resolve outside the tree.
 Permission failures stop the scan.
 Nonprintable path bytes and backslashes appear as hex escapes.
 
-The Bash entry point validates options in `lib/options.sh` and dispatches
-through `lib/actions.sh`. The C engine in `src/engine.c` produces plain
-reports. Color is automatic on terminals unless NO_COLOR is set.
+The script validates options and dispatches commands to the embedded C engine.
+Reports use plain text. Color is automatic on terminals unless NO_COLOR is set.
 
 ## Automation
 
